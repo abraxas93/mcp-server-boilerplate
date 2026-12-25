@@ -1,2 +1,2 @@
-export * from './MathService';
-export * from './ErrorService';
+export * from './ErrorService.js';
+export * from './MathService.js';

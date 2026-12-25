@@ -1,18 +1,24 @@
+import { createLogger, type Logger } from '../logger.js';
 import {
-  IMathService,
-  IErrorService,
-  MathService,
   ErrorService,
-} from '../services';
+  MathService,
+  type IErrorService,
+  type IMathService,
+} from '../services/index.js';
 
 export interface IContainer {
+  logger: Logger;
   mathService: IMathService;
   errorService: IErrorService;
 }
 
-export default function createContainer(): IContainer {
+export default function createContainer(
+  overrides: Partial<IContainer> = {},
+): IContainer {
+  const logger = overrides.logger ?? createLogger();
   return {
-    mathService: new MathService(),
-    errorService: new ErrorService(),
+    logger,
+    mathService: overrides.mathService ?? new MathService(),
+    errorService: overrides.errorService ?? new ErrorService(logger),
   };
 }

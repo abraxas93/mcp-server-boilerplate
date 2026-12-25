@@ -1,43 +1,62 @@
-import { zodToJsonSchema } from 'zod-to-json-schema';
-import { z } from 'zod';
-import { CallToolResult, Tool } from '@modelcontextprotocol/sdk/types.js';
-import { IMathService, IErrorService } from '../services';
+import type { CallToolResult, McpServer } from '@modelcontextprotocol/server';
+import * as z from 'zod/v4';
+import type { IContainer } from '../container/index.js';
 
 export const addTwoNumbersInputSchema = z.object({
   a: z.number().describe('First number'),
   b: z.number().describe('Second number'),
 });
 
+export const addTwoNumbersOutputSchema = z.object({
+  sum: z.number().describe('a + b'),
+});
+
 export type AddTwoNumbersParams = z.infer<typeof addTwoNumbersInputSchema>;
 
-export const ADD_TWO_NUMBERS_TOOL: Tool = {
-  name: 'add',
-  description: 'Add two numbers together',
-  inputSchema: zodToJsonSchema(addTwoNumbersInputSchema, {
-    target: 'jsonSchema7',
-  }) as Tool['inputSchema'],
-};
+type Deps = Pick<IContainer, 'mathService' | 'errorService'>;
 
-export default function addTwoNumbers(
-  this: { mathService: IMathService; errorService: IErrorService },
+/**
+ * The SDK validates `params` against the input schema before this runs,
+ * so the handler only deals with failures of the work itself.
+ */
+export function addTwoNumbers(
+  { mathService, errorService }: Deps,
   params: AddTwoNumbersParams,
 ): CallToolResult {
   try {
-    addTwoNumbersInputSchema.parse(params);
-    const result = this.mathService.add(params.a, params.b);
+    const sum = mathService.add(params.a, params.b);
+    if (!Number.isFinite(sum)) {
+      throw new RangeError('Result is not a finite number');
+    }
     return {
-      content: [
-        {
-          type: 'text',
-          text: `${params.a} + ${params.b} = ${result}`,
-        },
-      ],
+      content: [{ type: 'text', text: `${params.a} + ${params.b} = ${sum}` }],
+      structuredContent: { sum },
     };
   } catch (error) {
-    return this.errorService.handleError(error, {
-      operation: 'addTwoNumbers',
-      params: { a: params.a, b: params.b },
-      timestamp: new Date().toISOString(),
+    return errorService.toToolResult(error, {
+      operation: 'add',
+      params,
     });
   }
+}
+
+export function registerAddTwoNumbersTool(
+  server: McpServer,
+  container: IContainer,
+): void {
+  server.registerTool(
+    'add',
+    {
+      title: 'Add two numbers',
+      description: 'Add two numbers together',
+      inputSchema: addTwoNumbersInputSchema,
+      outputSchema: addTwoNumbersOutputSchema,
+      annotations: {
+        readOnlyHint: true,
+        idempotentHint: true,
+        openWorldHint: false,
+      },
+    },
+    (params) => addTwoNumbers(container, params),
+  );
 }

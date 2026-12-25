@@ -1,50 +1,27 @@
-import { Server } from '@modelcontextprotocol/sdk/server/index.js';
-import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
-import {
-  CallToolRequestSchema,
-  ListResourcesRequestSchema,
-  ListToolsRequestSchema,
-  ReadResourceRequestSchema,
-  GetPromptRequestSchema,
-  ListPromptsRequestSchema,
-} from '@modelcontextprotocol/sdk/types.js';
+import { McpServer } from '@modelcontextprotocol/server';
+import { SERVER_NAME, SERVER_VERSION } from './config/index.js';
+import type { IContainer } from './container/index.js';
+import { registerPrompts } from './prompts/index.js';
+import { registerResources } from './resources/index.js';
+import { registerTools } from './tools/index.js';
 
-// Start the server
-export async function startServer(handlers: IServerHandlers): Promise<Server> {
-  // Create the server instance
-  const server = new Server(
+/**
+ * Builds a fresh server instance. The serving entry calls this once per
+ * connection (stdio) or per request (HTTP), so keep it cheap and keep shared
+ * state in the container, not in the instance.
+ */
+export function createServer(container: IContainer): McpServer {
+  const server = new McpServer(
+    { name: SERVER_NAME, version: SERVER_VERSION },
     {
-      name: 'simple-mcp-server',
-      version: '1.0.0',
-    },
-    {
-      capabilities: {
-        tools: {},
-        resources: {},
-        prompts: {},
-      },
+      instructions:
+        'Example server: echo, add and get_time tools, two resources and one prompt.',
     },
   );
 
-  // List available tools
-  server.setRequestHandler(ListToolsRequestSchema, handlers.listTools);
+  registerTools(server, container);
+  registerResources(server);
+  registerPrompts(server);
 
-  // Handle tool calls
-  server.setRequestHandler(CallToolRequestSchema, handlers.toolCall);
-
-  // List available resources
-  server.setRequestHandler(ListResourcesRequestSchema, handlers.listResources);
-
-  // Handle resource reading
-  server.setRequestHandler(ReadResourceRequestSchema, handlers.readResource);
-
-  // Handle prompt listing
-  server.setRequestHandler(ListPromptsRequestSchema, handlers.listPrompts);
-
-  // Handle prompt getting
-  server.setRequestHandler(GetPromptRequestSchema, handlers.getPrompt);
-
-  const transport = new StdioServerTransport();
-  await server.connect(transport);
   return server;
 }
