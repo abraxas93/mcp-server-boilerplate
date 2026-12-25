@@ -1,43 +1,29 @@
-import { zodToJsonSchema } from 'zod-to-json-schema';
-import { z } from 'zod';
-import { CallToolResult, Tool } from '@modelcontextprotocol/sdk/types.js';
-import { IErrorService } from '../services';
+import type { CallToolResult, McpServer } from '@modelcontextprotocol/server';
+import * as z from 'zod/v4';
 
-export const getTimeInputSchema = z.object({
-  random_string: z
-    .string()
-    .optional()
-    .describe('Dummy parameter for no-parameter tools'),
+export const getTimeOutputSchema = z.object({
+  iso: z.string().describe('Current time, ISO 8601, UTC'),
+  epochMs: z.number().describe('Milliseconds since the Unix epoch'),
 });
 
-export type GetTimeParams = z.infer<typeof getTimeInputSchema>;
+export function getTime(now: Date = new Date()): CallToolResult {
+  const iso = now.toISOString();
+  return {
+    content: [{ type: 'text', text: `Current time: ${iso}` }],
+    structuredContent: { iso, epochMs: now.getTime() },
+  };
+}
 
-export const GET_TIME_TOOL: Tool = {
-  name: 'get_time',
-  description: 'Get current timestamp',
-  inputSchema: zodToJsonSchema(getTimeInputSchema, {
-    target: 'jsonSchema7',
-  }) as Tool['inputSchema'],
-};
-
-export default function getTime(
-  this: { errorService: IErrorService },
-  _params: GetTimeParams,
-): CallToolResult {
-  try {
-    return {
-      content: [
-        {
-          type: 'text',
-          text: `Current time: ${new Date().toISOString()}`,
-        },
-      ],
-    };
-  } catch (error) {
-    return this.errorService.handleError(error, {
-      operation: 'getTime',
-      params: {},
-      timestamp: new Date().toISOString(),
-    });
-  }
+export function registerGetTimeTool(server: McpServer): void {
+  // A tool without parameters needs no inputSchema and no placeholder argument.
+  server.registerTool(
+    'get_time',
+    {
+      title: 'Current time',
+      description: 'Get the current server time (UTC)',
+      outputSchema: getTimeOutputSchema,
+      annotations: { readOnlyHint: true, openWorldHint: false },
+    },
+    () => getTime(),
+  );
 }

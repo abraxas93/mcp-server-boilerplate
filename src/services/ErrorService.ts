@@ -1,42 +1,33 @@
-import { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
+import type { CallToolResult } from '@modelcontextprotocol/server';
+import type { Logger } from '../logger.js';
+
+export interface IErrorContext {
+  operation: string;
+  params?: Record<string, unknown>;
+}
 
 export interface IErrorService {
-  handleError(error: unknown, context: IErrorContext): CallToolResult;
+  /** Turns a failure inside a tool into a tool result the model can read and react to. */
+  toToolResult(error: unknown, context: IErrorContext): CallToolResult;
 }
 
 export class ErrorService implements IErrorService {
-  handleError(error: unknown, context: IErrorContext): CallToolResult {
-    const timestamp = context.timestamp || new Date().toISOString();
+  constructor(private readonly logger: Logger) {}
 
-    // Log internal errors to stderr for debugging/monitoring
-    console.error(`[${context.operation}] Internal error:`, {
-      error: error instanceof Error ? error.message : String(error),
+  toToolResult(error: unknown, context: IErrorContext): CallToolResult {
+    const message = error instanceof Error ? error.message : String(error);
+
+    // Details stay in the server log; the client gets the message only.
+    this.logger.error(`${context.operation} failed`, {
+      error: message,
       stack: error instanceof Error ? error.stack : undefined,
       params: context.params,
-      timestamp,
     });
 
-    // Proper MCP error handling with isError flag
-    const errorMessage = error instanceof Error ? error.message : String(error);
-
-    // Categorize different error types
-    if (error instanceof TypeError) {
-      return {
-        content: [{ type: 'text', text: `Invalid input: ${errorMessage}` }],
-        isError: true,
-      };
-    }
-
-    if (error instanceof RangeError) {
-      return {
-        content: [{ type: 'text', text: `Math error: ${errorMessage}` }],
-        isError: true,
-      };
-    }
-
-    // Generic error fallback
     return {
-      content: [{ type: 'text', text: `Operation error: ${errorMessage}` }],
+      content: [
+        { type: 'text', text: `${context.operation} failed: ${message}` },
+      ],
       isError: true,
     };
   }

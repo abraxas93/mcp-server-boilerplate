@@ -1,34 +1,41 @@
 #!/usr/bin/env node
-import { startServer } from './server.js';
+import { serveStdio } from '@modelcontextprotocol/server/stdio';
+import { SERVER_NAME, SERVER_VERSION } from './config/index.js';
 import createContainer from './container/index.js';
-import {
-  handleToolCall,
-  handleListTools,
-  handleListResources,
-  handleReadResource,
-  handleGetPrompt,
-  handleListPrompts,
-} from './handlers';
+import { createServer } from './server.js';
 
-// Start the server
-async function main(): Promise<void> {
-  // Create container instance for DI
-  const container = createContainer();
+const container = createContainer();
+const { logger } = container;
 
-  // Bind handlers with container context
-  const handlers = {
-    toolCall: handleToolCall.bind(container),
-    listTools: handleListTools.bind(container),
-    listResources: handleListResources.bind(container),
-    readResource: handleReadResource.bind(container),
-    getPrompt: handleGetPrompt.bind(container),
-    listPrompts: handleListPrompts.bind(container),
-  };
+// serveStdio serves both the 2026-07-28 revision and clients that still open with `initialize`.
+const handle = serveStdio(() => createServer(container), {
+  onerror: (error) => logger.error('Transport error', { error: error.message }),
+});
 
-  await startServer(handlers);
+logger.info(`${SERVER_NAME} ${SERVER_VERSION} listening on stdio`);
+
+let closing = false;
+async function shutdown(reason: string, exitCode: number): Promise<void> {
+  if (closing) return;
+  closing = true;
+  logger.info(`Shutting down: ${reason}`);
+  try {
+    await handle.close();
+  } finally {
+    process.exit(exitCode);
+  }
 }
 
-main().catch((error) => {
-  console.error('Server error:', error);
-  process.exit(1);
+process.on('SIGINT', () => void shutdown('SIGINT', 0));
+process.on('SIGTERM', () => void shutdown('SIGTERM', 0));
+process.on('uncaughtException', (error) => {
+  logger.error('Uncaught exception', {
+    error: error.message,
+    stack: error.stack,
+  });
+  void shutdown('uncaughtException', 1);
+});
+process.on('unhandledRejection', (reason) => {
+  logger.error('Unhandled rejection', { reason: String(reason) });
+  void shutdown('unhandledRejection', 1);
 });
